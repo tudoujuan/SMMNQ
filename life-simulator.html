@@ -1064,6 +1064,9 @@
             requestAnimationFrame(gameLoop);
         }
 
+        // 自动资源生成效果的计时器
+        let lastAutoResourceEffect = 0;
+
         function update() {
             const now = Date.now();
             const deltaTime = (now - gameState.lastUpdate) / 1000;
@@ -1077,6 +1080,12 @@
             const fossilGain = fossilRate * deltaTime;
             gameState.fossilPoints += fossilGain;
             gameState.totalFossilsCollected += fossilGain;
+
+            // 生成自动资源的可视化效果（每隔1-2秒）
+            if (now - lastAutoResourceEffect > 1500) {
+                createAutoResourceEffect();
+                lastAutoResourceEffect = now;
+            }
 
             // 更新时代
             updateEra();
@@ -1103,15 +1112,51 @@
             updateUI();
         }
 
+        // 创建自动资源的可视化效果
+        function createAutoResourceEffect() {
+            // 从生物附近或随机位置生成效果
+            let x, y;
+            
+            if (organisms.length > 0) {
+                // 从随机一个生物附近生成
+                const randomOrg = organisms[Math.floor(Math.random() * organisms.length)];
+                x = randomOrg.x + (Math.random() - 0.5) * 50;
+                y = randomOrg.y + (Math.random() - 0.5) * 50;
+            } else {
+                // 从随机位置生成
+                x = Math.random() * (canvasWidth - 200) + 100;
+                y = Math.random() * (canvasHeight - 200) + 100;
+            }
+
+            // 生成多个上升的粒子效果
+            for (let i = 0; i < 3; i++) {
+                particles.push({
+                    x: x + (Math.random() - 0.5) * 30,
+                    y: y + (Math.random() - 0.5) * 20,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: -Math.random() * 3 - 1,
+                    size: Math.random() * 4 + 3,
+                    life: 1,
+                    color: '255, 215, 0',
+                    isAutoResource: true
+                });
+            }
+        }
+
         function calculateFossilRate() {
             let rate = 0;
             
-            // 基础速率来自所有已解锁物种
+            // 基础自动生成速率 - 确保游戏初期也有明显的自动收益
+            const baseAutoRate = 1.0;
+            rate += baseAutoRate;
+            
+            // 速率来自所有已解锁物种
             SPECIES.forEach(species => {
                 if (gameState.speciesData[species.id].unlocked) {
-                    const speciesCount = gameState.speciesData[species.id].count;
+                    const speciesCount = Math.max(1, gameState.speciesData[species.id].count);
                     const baseRate = species.baseFossilRate;
-                    rate += baseRate * (1 + speciesCount * 0.1);
+                    // 提高种群对速率的影响
+                    rate += baseRate * (1 + Math.log10(speciesCount + 1) * 0.5);
                 }
             });
 
@@ -1137,15 +1182,34 @@
         }
 
         function updatePopulation() {
-            // 简单的种群增长逻辑
-            const currentSpecies = SPECIES.find(s => s.id === gameState.currentSpecies);
-            if (currentSpecies) {
-                const growthRate = 0.01 * (currentSpecies.tier + 1);
-                gameState.speciesData[gameState.currentSpecies].count += 
-                    gameState.speciesData[gameState.currentSpecies].count * growthRate * 0.016;
-                
-                gameState.population = Math.floor(gameState.speciesData[gameState.currentSpecies].count);
-            }
+            // 优化的种群增长逻辑
+            // 让所有已解锁物种都能增长，当前选择的物种增长更快
+            SPECIES.forEach(species => {
+                if (gameState.speciesData[species.id].unlocked) {
+                    const count = gameState.speciesData[species.id].count;
+                    
+                    // 基础增长率
+                    let growthRate = 0.005 * (species.tier + 1);
+                    
+                    // 当前选择的物种增长更快
+                    if (species.id === gameState.currentSpecies) {
+                        growthRate *= 3;
+                    }
+                    
+                    // 计算新的种群数量
+                    // 使用更合理的增长公式，避免指数爆炸
+                    const maxPopulation = 10000 * Math.pow(2, species.tier);
+                    if (count < maxPopulation) {
+                        // 逻辑斯谛增长模型的简化版
+                        const growthFactor = 1 - (count / maxPopulation);
+                        const newCount = count + count * growthRate * growthFactor;
+                        gameState.speciesData[species.id].count = Math.min(maxPopulation, newCount);
+                    }
+                }
+            });
+            
+            // 更新当前显示的种群数量
+            gameState.population = Math.floor(gameState.speciesData[gameState.currentSpecies].count);
         }
 
         function updateEvolutionProgress() {
